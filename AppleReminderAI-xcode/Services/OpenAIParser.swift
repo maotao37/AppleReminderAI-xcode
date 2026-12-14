@@ -3,14 +3,14 @@
 //  AppleReminderAI
 //
 //  Created by mao.tao
-//  OpenAI 智能解析器
-//  通过调用 OpenAI API 进行自然语言解析
+//  远程接口解析器
+//  通过调用兼容接口进行自然语言日程解析
 //
 
 import Foundation
 
-/// OpenAI 智能解析器
-/// 调用 OpenAI Chat Completion API 进行更智能的自然语言解析
+/// 远程接口解析器
+/// 支持多种兼容接口协议进行自然语言解析
 class OpenAIParser: ItemParser {
 
     private enum DatePrecision: String {
@@ -30,6 +30,8 @@ class OpenAIParser: ItemParser {
     private let settings = AppSettings.shared
     private let reminderGroupNames: [String]
     private let calendarGroupNames: [String]
+    private let client: LLMClient
+    private let configurationOverride: LLMConfiguration?
     
     /// API 请求超时时间
     private let timeoutInterval: TimeInterval = 30
@@ -40,9 +42,16 @@ class OpenAIParser: ItemParser {
     /// 重试退避基础间隔（1s、2s 递增）
     private let retryBackoffSeconds: UInt64 = 1
 
-    init(reminderGroupNames: [String] = [], calendarGroupNames: [String] = []) {
+    init(
+        reminderGroupNames: [String] = [],
+        calendarGroupNames: [String] = [],
+        client: LLMClient = .shared,
+        configuration: LLMConfiguration? = nil
+    ) {
         self.reminderGroupNames = reminderGroupNames
         self.calendarGroupNames = calendarGroupNames
+        self.client = client
+        self.configurationOverride = configuration
     }
 
     // MARK: - 解析方法
@@ -54,61 +63,38 @@ class OpenAIParser: ItemParser {
             throw ParserError.emptyInput
         }
 
-        // 检查 API Key 是否配置
-        guard !settings.openAIAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        let configuration = configurationOverride ?? settings.currentLLMConfiguration
+        guard !configuration.trimmedAPIKey.isEmpty else {
             throw ParserError.invalidAPIKey
         }
-
-        guard settings.validatedOpenAIBaseURL != nil else {
-            throw ParserError.parseFailure(L10n.Errors.httpsRequired)
+        guard configuration.validatedBaseURL != nil else {
+            throw ParserError.parseFailure(L10n.Errors.invalidBaseURL)
+        }
+        guard !configuration.trimmedModel.isEmpty else {
+            throw ParserError.parseFailure(L10n.Errors.missingModel)
         }
 
-        // 构建请求
-        let request = try buildRequest(for: trimmedInput)
+        let systemPrompt = try buildSystemPrompt()
 
         // 发送请求（429/瞬时网络错误自动重试；任务取消立即中断）
         var attempt = 0
         while true {
             do {
-                return try await sendOnce(request, originalText: trimmedInput)
+                let content = try await client.sendChatRequest(
+                    configuration: configuration,
+                    systemPrompt: systemPrompt,
+                    userPrompt: trimmedInput,
+                    expectJSONObject: configuration.providerType == .openAI,
+                    temperature: 0.1,
+                    timeoutInterval: timeoutInterval
+                )
+                return try parseContent(content, originalText: trimmedInput)
             } catch let error as ParserError where Self.isRetryable(error) {
                 guard attempt < maxRetryCount else { throw error }
                 attempt += 1
                 // Task.sleep 在任务被取消时抛出 CancellationError，直接终止重试
                 try await Task.sleep(nanoseconds: UInt64(attempt) * retryBackoffSeconds * 1_000_000_000)
             }
-        }
-    }
-
-    /// 发送单次请求并解析响应
-    private func sendOnce(_ request: URLRequest, originalText: String) async throws -> [ParsedItem] {
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await URLSession.shared.data(for: request)
-        } catch let error as URLError {
-            // URLSession 异步请求支持协作式取消：外层 Task 取消时映射为 CancellationError
-            if error.code == .cancelled {
-                throw CancellationError()
-            }
-            throw ParserError.networkError(error)
-        }
-
-        // 检查响应状态
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw ParserError.parseFailure(L10n.Errors.invalidResponse)
-        }
-
-        switch httpResponse.statusCode {
-        case 200:
-            return try parseResponse(data, originalText: originalText)
-        case 401:
-            throw ParserError.invalidAPIKey
-        case 429:
-            throw ParserError.rateLimitExceeded
-        default:
-            let errorMessage = String(data: data, encoding: .utf8) ?? L10n.Errors.unknown("")
-            throw ParserError.parseFailure(L10n.Errors.apiError(httpResponse.statusCode, errorMessage))
         }
     }
 
@@ -131,23 +117,10 @@ class OpenAIParser: ItemParser {
         }
     }
     
-    // MARK: - 请求构建
+    // MARK: - 提示词构建
     
-    /// 构建 API 请求
-    private func buildRequest(for input: String) throws -> URLRequest {
-        guard let baseURL = settings.validatedOpenAIBaseURL else {
-            throw ParserError.parseFailure(L10n.Errors.httpsRequired)
-        }
-
-        let url = baseURL
-            .appendingPathComponent("chat")
-            .appendingPathComponent("completions")
-        
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.timeoutInterval = timeoutInterval
-        request.setValue("Bearer \(settings.openAIAPIKey)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    /// 构建系统提示词
+    private func buildSystemPrompt() throws -> String {
         
         // 相对时间必须基于包含时分、秒和时区的同一个时间锚点。
         let now = Date()
@@ -239,39 +212,14 @@ class OpenAIParser: ItemParser {
         - “周五下午 3 点到 4 点开会” => type="calendar", datePrecision="dateTime", dueDate=周五 15:00, endDate=周五 16:00, isAllDay=false
         """
         
-        let requestBody: [String: Any] = [
-            "model": settings.openAIModel,
-            "messages": [
-                ["role": "system", "content": systemPrompt],
-                ["role": "user", "content": input]
-            ],
-            "temperature": 0.1,
-            "response_format": ["type": "json_object"]
-        ]
-        
-        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
-        
-        return request
+        return systemPrompt
     }
     
     // MARK: - 响应解析
     
-    /// 解析 API 响应
-    private func parseResponse(_ data: Data, originalText: String) throws -> [ParsedItem] {
-        // 解析外层响应
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let choices = json["choices"] as? [[String: Any]],
-              let firstChoice = choices.first,
-              let message = firstChoice["message"] as? [String: Any],
-              let content = message["content"] as? String else {
-            throw ParserError.parseFailure(L10n.Errors.cannotParseResponse)
-        }
-        
-        // 解析内容中的 JSON
-        guard let contentData = content.data(using: .utf8),
-              let parsed = try JSONSerialization.jsonObject(with: contentData) as? [String: Any] else {
-            throw ParserError.parseFailure(L10n.Errors.cannotParseJSON)
-        }
+    /// 解析接口返回的文本内容为事项数组
+    private func parseContent(_ content: String, originalText: String) throws -> [ParsedItem] {
+        let parsed = try LLMClient.extractJSONObject(from: content)
         
         // 提取事项数组
         guard let items = parsed["items"] as? [[String: Any]] else {

@@ -256,6 +256,7 @@
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "AppleReminderAI-xcode/Info.plist";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "我们需要访问您的日历以创建和同步日程安排。";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "我们需要访问您的提醒事项以创建和同步待办任务。";
@@ -289,6 +290,7 @@
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "AppleReminderAI-xcode/Info.plist";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "我们需要访问您的日历以创建和同步日程安排。";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "我们需要访问您的提醒事项以创建和同步待办任务。";

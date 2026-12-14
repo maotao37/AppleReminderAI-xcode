@@ -163,12 +163,20 @@ enum L10n {
         static let general = "通用设置"
         static let menuBar = "在状态栏显示"
         static let historyLimit = "历史记录上限"
-        static let openAISection = "OpenAI 配置"
+        static let openAISection = "接口服务配置"
+        static let providerTypeField = "调用类型"
+        static let providerOpenAI = "OpenAI 兼容"
+        static let providerAnthropic = "Anthropic 兼容"
         static let apiKeyField = "API Key"
         static let baseURLField = "API Base URL"
-        static let modelField = "AI 模型"
-        static let notConfiguredWarning = "请检查 API Key 和服务地址；远程地址必须使用 HTTPS"
-        static let privacyNote = "AI 解析会将输入内容和现有分组名称发送到所配置的服务端。API Key 存储在系统钥匙串中。"
+        static let modelField = "模型名称"
+        static let endpointPreviewPrefix = "请求地址："
+        static let testConnection = "测试连接"
+        static let testingConnection = "测试中..."
+        static let cancelTest = "取消"
+        static let testSuccessPrefix = "连接成功"
+        static let notConfiguredWarning = "请填写 API Key、模型名称以及有效的 HTTP/HTTPS 服务地址"
+        static let privacyNote = "智能解析会将输入内容和现有分组名称发送到所配置的服务端。API Key 存储在系统钥匙串中。"
         static let permissions = "系统权限"
         static let reminderPermission = "提醒事项权限"
         static let calendarPermission = "日历权限"
@@ -179,6 +187,10 @@ enum L10n {
 
         static func limitOption(_ value: Int) -> String {
             "\(value) 条"
+        }
+
+        static func testLatency(_ milliseconds: Int) -> String {
+            "耗时 \(milliseconds) ms"
         }
     }
 
@@ -194,7 +206,7 @@ enum L10n {
         static let nativeName = "原生解析器"
         static let nativeDescription = "使用系统内置的自然语言处理，离线可用"
         static let aiName = "AI 解析器"
-        static let aiDescription = "使用 OpenAI API 进行智能解析，支持更复杂的自然语言表达"
+        static let aiDescription = "支持 OpenAI 兼容与 Anthropic 兼容接口进行智能解析"
     }
 
     // MARK: - 权限状态
@@ -247,7 +259,9 @@ enum L10n {
         static let cannotParseResponse = "无法解析 API 响应"
         static let cannotParseJSON = "无法解析返回的 JSON 内容"
         static let missingItems = "响应格式错误：缺少 items 数组"
-        static let httpsRequired = "API URL 必须使用 HTTPS；本机服务可使用 localhost HTTP"
+        static let invalidBaseURL = "API 服务地址无效，请输入有效的 HTTP 或 HTTPS 地址"
+        static let missingModel = "请先配置模型名称"
+        static let httpsRequired = invalidBaseURL
         static let cannotEncodeGroups = "无法编码分组列表"
 
         static func parseFailure(_ message: String) -> String { "解析失败: \(message)" }

@@ -9,11 +9,21 @@
 import SwiftUI
 import EventKit
 
+/// 接口连通性测试状态
+private enum ConnectionTestState: Equatable {
+    case testing
+    case success(LLMConnectionTestResult)
+    case failure(String)
+}
+
 /// 设置视图
 struct SettingsView: View {
     @ObservedObject var settings = AppSettings.shared
     @ObservedObject var permissionManager = PermissionManager.shared
     @Environment(\.dismiss) var dismiss
+
+    @State private var connectionTestState: ConnectionTestState?
+    @State private var connectionTestTask: Task<Void, Never>?
     
     var body: some View {
         VStack(spacing: 0) {
@@ -96,23 +106,97 @@ struct SettingsView: View {
                     // 2. 接口服务配置卡片
                     VStack(alignment: .leading, spacing: 12) {
                         SectionHeader(title: L10n.Settings.openAISection, icon: "key.fill", iconGradient: MacOS27Theme.purpleGradient)
-                        
-                        VStack(spacing: 10) {
-                            SettingsInput(label: L10n.Settings.apiKeyField, text: $settings.openAIAPIKey, placeholder: "sk-...", isSecure: true)
-                            SettingsInput(label: L10n.Settings.baseURLField, text: $settings.openAIBaseURL, placeholder: "https://api.openai.com/v1")
-                            SettingsInput(label: L10n.Settings.modelField, text: $settings.openAIModel, placeholder: "gpt-4o-mini")
-                        }
-                        
-                        if !settings.isOpenAIConfigured {
-                            HStack(spacing: 6) {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundColor(.orange)
-                                    .font(.system(size: 11))
-                                Text(L10n.Settings.notConfiguredWarning)
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundColor(.orange)
+
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(L10n.Settings.providerTypeField)
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundColor(.secondary)
+
+                            Picker("", selection: $settings.llmProviderType) {
+                                ForEach(LLMProviderType.allCases, id: \.self) { provider in
+                                    Text(provider.displayName).tag(provider)
+                                }
                             }
-                            .padding(.top, 2)
+                            .pickerStyle(SegmentedPickerStyle())
+                            .labelsHidden()
+                        }
+
+                        VStack(spacing: 10) {
+                            SettingsInput(
+                                label: L10n.Settings.apiKeyField,
+                                text: $settings.activeAPIKey,
+                                placeholder: settings.llmProviderType.apiKeyPlaceholder,
+                                isSecure: true
+                            )
+                            SettingsInput(
+                                label: L10n.Settings.baseURLField,
+                                text: $settings.activeBaseURL,
+                                placeholder: settings.llmProviderType.defaultBaseURL
+                            )
+                            SettingsInput(
+                                label: L10n.Settings.modelField,
+                                text: $settings.activeModel,
+                                placeholder: settings.llmProviderType.defaultModel
+                            )
+                        }
+
+                        if let validatedURL = settings.validatedActiveBaseURL {
+                            let endpoint = LLMClient.endpointURL(
+                                for: settings.llmProviderType,
+                                baseURL: validatedURL
+                            )
+                            Text("\(L10n.Settings.endpointPreviewPrefix)\(endpoint.absoluteString)")
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+
+                        HStack(alignment: .center, spacing: 10) {
+                            if !settings.isLLMConfigured {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .foregroundColor(.orange)
+                                        .font(.system(size: 11))
+                                    Text(L10n.Settings.notConfiguredWarning)
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundColor(.orange)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+
+                            Spacer()
+
+                            if connectionTestState == .testing {
+                                HStack(spacing: 8) {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                        .scaleEffect(0.75)
+                                    Text(L10n.Settings.testingConnection)
+                                        .font(.system(size: 11.5, weight: .medium))
+                                        .foregroundColor(.secondary)
+                                    Button(L10n.Settings.cancelTest) {
+                                        cancelConnectionTest()
+                                    }
+                                    .buttonStyle(MacOS27SecondaryButtonStyle())
+                                }
+                            } else {
+                                Button {
+                                    startConnectionTest()
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "network")
+                                            .font(.system(size: 11, weight: .medium))
+                                        Text(L10n.Settings.testConnection)
+                                    }
+                                }
+                                .buttonStyle(MacOS27SecondaryButtonStyle())
+                            }
+                        }
+                        .padding(.top, 2)
+
+                        if let connectionTestState, connectionTestState != .testing {
+                            connectionTestResultView(for: connectionTestState)
                         }
 
                         HStack(spacing: 6) {
@@ -127,6 +211,10 @@ struct SettingsView: View {
                     }
                     .padding(14)
                     .macOS27Card(cornerRadius: 12)
+                    .onChange(of: settings.llmProviderType) { resetConnectionTest() }
+                    .onChange(of: settings.activeAPIKey) { resetConnectionTest() }
+                    .onChange(of: settings.activeBaseURL) { resetConnectionTest() }
+                    .onChange(of: settings.activeModel) { resetConnectionTest() }
                     
                     // 3. 系统权限卡片
                     VStack(alignment: .leading, spacing: 12) {
@@ -211,8 +299,115 @@ struct SettingsView: View {
                 .padding(20)
             }
         }
-        .frame(width: 500, height: 620)
+        .frame(width: 500, height: 640)
         .background(Color(NSColor.underPageBackgroundColor).opacity(0.5))
+        .onDisappear {
+            cancelConnectionTest()
+        }
+    }
+
+    // MARK: - 连通性测试交互
+
+    /// 构建测试结果提示条
+    @ViewBuilder
+    private func connectionTestResultView(for state: ConnectionTestState) -> some View {
+        switch state {
+        case .testing:
+            EmptyView()
+        case .success(let result):
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundColor(Color(red: 0.15, green: 0.75, blue: 0.45))
+                    .font(.system(size: 12))
+                    .padding(.top, 1)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(L10n.Settings.testSuccessPrefix) · \(L10n.Settings.testLatency(result.latencyMs))")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(Color(red: 0.15, green: 0.75, blue: 0.45))
+                    if !result.replyPreview.isEmpty {
+                        Text(result.replyPreview)
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                            .lineLimit(2)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.green.opacity(0.08))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(Color.green.opacity(0.22), lineWidth: 0.6)
+            )
+
+        case .failure(let errorMessage):
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "xmark.octagon.fill")
+                    .foregroundColor(Color(red: 0.95, green: 0.30, blue: 0.35))
+                    .font(.system(size: 12))
+                    .padding(.top, 1)
+
+                Text(errorMessage)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(Color(red: 0.95, green: 0.30, blue: 0.35))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.red.opacity(0.08))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(Color.red.opacity(0.22), lineWidth: 0.6)
+            )
+        }
+    }
+
+    /// 发起一次接口连通性测试
+    private func startConnectionTest() {
+        connectionTestTask?.cancel()
+        connectionTestState = .testing
+        let configuration = settings.currentLLMConfiguration
+
+        connectionTestTask = Task {
+            do {
+                let result = try await LLMClient.shared.testConnection(configuration: configuration)
+                guard !Task.isCancelled else { return }
+                connectionTestState = .success(result)
+            } catch is CancellationError {
+                guard !Task.isCancelled else { return }
+                connectionTestState = nil
+            } catch {
+                guard !Task.isCancelled else { return }
+                connectionTestState = .failure(error.localizedDescription)
+            }
+        }
+    }
+
+    /// 取消进行中的连通性测试
+    private func cancelConnectionTest() {
+        connectionTestTask?.cancel()
+        connectionTestTask = nil
+        if connectionTestState == .testing {
+            connectionTestState = nil
+        }
+    }
+
+    /// 配置变更时清理旧的测试状态
+    private func resetConnectionTest() {
+        connectionTestTask?.cancel()
+        connectionTestTask = nil
+        connectionTestState = nil
     }
 }
 

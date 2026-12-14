@@ -96,7 +96,7 @@ open AppleReminderAI-xcode.xcodeproj
 
 2. 选择解析模式：
    - **原生解析**：使用系统内置的自然语言处理，离线可用
-   - **AI 解析**：使用 OpenAI API 进行智能解析，需配置 API Key
+   - **AI 解析**：支持 OpenAI 兼容、Anthropic 兼容协议接口进行智能解析，需配置 API Key
 
 3. 确认解析结果后，点击创建按钮
 
@@ -105,10 +105,12 @@ open AppleReminderAI-xcode.xcodeproj
 ### 配置 AI 解析
 
 1. 点击设置图标进入设置页面
-2. 在 OpenAI 配置中填入：
+2. 在「接口服务配置」中选择调用类型并填入参数：
+   - 调用类型：OpenAI 兼容 / Anthropic 兼容
    - API Key
-   - API Base URL（支持自定义端点）
-   - 模型名称（默认使用 gpt-4o-mini）
+   - API Base URL（支持 HTTP 与 HTTPS 自定义端点）
+   - 模型名称（OpenAI 默认 `gpt-4o-mini`，Anthropic 默认 `claude-sonnet-4-5`）
+3. 点击「测试连接」验证接口连通性与响应耗时
 
 ## 📁 项目结构
 
@@ -129,6 +131,7 @@ AppleReminderAI-xcode/
 │   └── MainViewModel.swift     # 主视图模型
 ├── Services/                    # 服务层
 │   ├── NLPParser.swift         # 原生解析器（中英文）
+│   ├── LLMClient.swift         # 多协议接口客户端（OpenAI/Anthropic 兼容 + 测试）
 │   ├── OpenAIParser.swift      # AI 解析器（可取消 + 自动重试）
 │   ├── ScheduleNormalizer.swift # 日期、提醒和重复规则归一化
 │   ├── GroupClassifier.swift   # 自动匹配提醒列表/日历
@@ -156,7 +159,7 @@ swift test
 - **提醒事项访问权限** - 用于创建提醒事项
 - **日历访问权限** - 用于创建日历事件
 
-事项历史和常规设置保存在本地，API Key 存储在 macOS 钥匙串中。AI 解析模式下，输入内容以及现有提醒列表/日历名称会发送至配置的 API 端点；远程端点必须使用 HTTPS，本机 localhost 服务可使用 HTTP。
+事项历史和常规设置保存在本地，API Key 存储在 macOS 钥匙串中。AI 解析模式下，输入内容以及现有提醒列表/日历名称会发送至配置的 API 端点（支持 HTTP 和 HTTPS 地址）。
 
 ## 🤝 贡献
 
