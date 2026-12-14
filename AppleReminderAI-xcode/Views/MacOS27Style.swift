@@ -85,6 +85,21 @@ enum MacOS27Theme {
     
     /// 悬停边框高光颜色
     static let hoverBorder = Color.accentColor.opacity(0.35)
+
+    /// 表单控件统一圆角
+    static let controlCornerRadius: CGFloat = 8
+
+    /// 表单控件统一高度
+    static let controlHeight: CGFloat = 28
+
+    /// 卡片内分区面板圆角
+    static let sectionCornerRadius: CGFloat = 10
+
+    /// 卡片内分区面板背景色
+    static let sectionBackground = Color.primary.opacity(0.03)
+
+    /// 卡片内分区面板边框色
+    static let sectionBorder = Color.primary.opacity(0.06)
 }
 
 // MARK: - 按钮交互样式定义
@@ -339,6 +354,180 @@ struct MacOS27Badge: View {
     }
 }
 
+// MARK: - 通用表单控件与修饰器
+
+/// 现代桌面端卡片内分组面板修饰器
+struct MacOS27SectionCardModifier: ViewModifier {
+    var cornerRadius: CGFloat = MacOS27Theme.sectionCornerRadius
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(MacOS27Theme.sectionBackground)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .stroke(MacOS27Theme.sectionBorder, lineWidth: 0.6)
+            )
+    }
+}
+
+/// 现代桌面端单行输入框修饰器
+struct MacOS27InputFieldModifier: ViewModifier {
+    var isFocused: Bool = false
+    var cornerRadius: CGFloat = MacOS27Theme.controlCornerRadius
+
+    func body(content: Content) -> some View {
+        content
+            .textFieldStyle(PlainTextFieldStyle())
+            .font(.system(size: 12.5))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(minHeight: 30)
+            .background(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(MacOS27Theme.inputBackground)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .stroke(
+                        isFocused ? Color.accentColor.opacity(0.6) : Color.primary.opacity(0.10),
+                        lineWidth: isFocused ? 1.1 : 0.7
+                    )
+            )
+            .animation(.easeInOut(duration: 0.15), value: isFocused)
+    }
+}
+
+/// 下拉选择项数据模型
+struct MacOS27MenuOption<Value: Hashable>: Identifiable {
+    let value: Value
+    let title: String
+    var id: Value { value }
+}
+
+/// 现代桌面端统一下拉选择控件
+struct MacOS27MenuPicker<SelectionValue: Hashable>: View {
+    @Binding var selection: SelectionValue
+    let options: [MacOS27MenuOption<SelectionValue>]
+    var placeholder: String = ""
+    var width: CGFloat? = nil
+    @State private var isHovered: Bool = false
+
+    private var currentTitle: String {
+        options.first(where: { $0.value == selection })?.title ?? placeholder
+    }
+
+    var body: some View {
+        Menu {
+            Picker("", selection: $selection) {
+                ForEach(options) { option in
+                    Text(option.title).tag(option.value)
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            HStack(spacing: 6) {
+                Text(currentTitle)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(options.contains(where: { $0.value == selection }) ? .primary : .secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                Spacer(minLength: 4)
+
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundColor(.secondary)
+            }
+            .padding(.horizontal, 9)
+            .frame(width: width, height: MacOS27Theme.controlHeight)
+            .background(
+                RoundedRectangle(cornerRadius: MacOS27Theme.controlCornerRadius, style: .continuous)
+                    .fill(Color(NSColor.textBackgroundColor).opacity(isHovered ? 0.78 : 0.55))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: MacOS27Theme.controlCornerRadius, style: .continuous)
+                    .stroke(
+                        isHovered ? Color.primary.opacity(0.18) : Color.primary.opacity(0.10),
+                        lineWidth: 0.7
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: MacOS27Theme.controlCornerRadius, style: .continuous))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .frame(width: width, height: MacOS27Theme.controlHeight)
+        .onHover { isHovered = $0 }
+    }
+}
+
+/// 现代桌面端统一数值步进控件
+struct MacOS27StepperField: View {
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    let title: (Int) -> String
+    var width: CGFloat? = nil
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button {
+                if value > range.lowerBound {
+                    value -= 1
+                }
+            } label: {
+                Image(systemName: "minus")
+                    .font(.system(size: 10, weight: .semibold))
+                    .frame(width: 24, height: MacOS27Theme.controlHeight)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundColor(value > range.lowerBound ? .primary : .secondary.opacity(0.35))
+            .disabled(value <= range.lowerBound)
+
+            Divider()
+                .frame(height: 14)
+                .opacity(0.4)
+
+            Text(title(value))
+                .font(.system(size: 12, weight: .medium))
+                .monospacedDigit()
+                .lineLimit(1)
+                .padding(.horizontal, 6)
+                .frame(maxWidth: width == nil ? nil : .infinity)
+
+            Divider()
+                .frame(height: 14)
+                .opacity(0.4)
+
+            Button {
+                if value < range.upperBound {
+                    value += 1
+                }
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 10, weight: .semibold))
+                    .frame(width: 24, height: MacOS27Theme.controlHeight)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundColor(value < range.upperBound ? .primary : .secondary.opacity(0.35))
+            .disabled(value >= range.upperBound)
+        }
+        .frame(width: width, height: MacOS27Theme.controlHeight)
+        .background(
+            RoundedRectangle(cornerRadius: MacOS27Theme.controlCornerRadius, style: .continuous)
+                .fill(MacOS27Theme.inputBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: MacOS27Theme.controlCornerRadius, style: .continuous)
+                .stroke(Color.primary.opacity(0.10), lineWidth: 0.7)
+        )
+    }
+}
+
 // MARK: - 便捷扩展
 
 extension View {
@@ -350,5 +539,15 @@ extension View {
     /// 应用现代输入岛容器质感
     func macOS27Island(isFocused: Bool = false, cornerRadius: CGFloat = 14) -> some View {
         modifier(MacOS27IslandModifier(isFocused: isFocused, cornerRadius: cornerRadius))
+    }
+
+    /// 应用卡片内分区面板质感
+    func macOS27SectionCard(cornerRadius: CGFloat = MacOS27Theme.sectionCornerRadius) -> some View {
+        modifier(MacOS27SectionCardModifier(cornerRadius: cornerRadius))
+    }
+
+    /// 应用现代单行输入框质感
+    func macOS27InputField(isFocused: Bool = false, cornerRadius: CGFloat = MacOS27Theme.controlCornerRadius) -> some View {
+        modifier(MacOS27InputFieldModifier(isFocused: isFocused, cornerRadius: cornerRadius))
     }
 }

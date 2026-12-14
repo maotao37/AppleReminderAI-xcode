@@ -26,11 +26,11 @@ final class LLMClient {
     /// 兼容接口版本请求头常量
     private static let anthropicAPIVersion = "2023-06-01"
 
-    /// 解析任务的默认最大输出令牌数
-    private static let defaultMaxTokens = 2048
+    /// 解析任务的默认最大输出令牌数（预留推理过程与多条结构化输出空间）
+    private static let defaultMaxTokens = 8192
 
-    /// 连通性测试的最大输出令牌数
-    private static let testMaxTokens = 16
+    /// 连通性测试的最大输出令牌数（预留推理过程与正文输出空间）
+    private static let testMaxTokens = 1024
 
     init(session: URLSession = .shared) {
         self.session = session
@@ -156,7 +156,8 @@ final class LLMClient {
         expectJSONObject: Bool,
         temperature: Double? = 0.1,
         maxTokens: Int? = nil,
-        timeoutInterval: TimeInterval = 30
+        timeoutInterval: TimeInterval = 30,
+        allowReasoningFallback: Bool = false
     ) async throws -> String {
         let request = try Self.buildRequest(
             configuration: configuration,
@@ -168,7 +169,11 @@ final class LLMClient {
             timeoutInterval: timeoutInterval
         )
         let data = try await performRequest(request)
-        return try Self.extractTextContent(from: data, providerType: configuration.providerType)
+        return try Self.extractTextContent(
+            from: data,
+            providerType: configuration.providerType,
+            allowReasoningFallback: allowReasoningFallback
+        )
     }
 
     /// 执行一次轻量级连通性测试（不做自动重试，超时时间更短）
@@ -183,7 +188,8 @@ final class LLMClient {
             expectJSONObject: false,
             temperature: nil,
             maxTokens: maxTokens,
-            timeoutInterval: 15
+            timeoutInterval: 20,
+            allowReasoningFallback: true
         )
 
         let elapsed = ContinuousClock.now - start
@@ -230,7 +236,15 @@ final class LLMClient {
     // MARK: - 响应解析
 
     /// 从不同协议的 JSON 响应中提取文本正文
-    static func extractTextContent(from data: Data, providerType: LLMProviderType) throws -> String {
+    /// - Parameters:
+    ///   - data: 服务端返回的原始响应数据
+    ///   - providerType: 接口协议类型
+    ///   - allowReasoningFallback: 当正文为空时是否允许回退提取推理过程文本（仅用于连通性测试）
+    static func extractTextContent(
+        from data: Data,
+        providerType: LLMProviderType,
+        allowReasoningFallback: Bool = false
+    ) throws -> String {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw ParserError.parseFailure(L10n.Errors.cannotParseResponse)
         }
@@ -245,10 +259,9 @@ final class LLMClient {
 
             if let content = message["content"] as? String {
                 let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !trimmed.isEmpty else {
-                    throw ParserError.parseFailure(L10n.Errors.cannotParseResponse)
+                if !trimmed.isEmpty {
+                    return trimmed
                 }
-                return trimmed
             }
 
             // 兼容部分服务端将正文拆分为内容片段数组的情况
@@ -260,12 +273,24 @@ final class LLMClient {
                     return part["text"] as? String
                 }
                 let joined = texts.joined().trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !joined.isEmpty else {
-                    throw ParserError.parseFailure(L10n.Errors.cannotParseResponse)
+                if !joined.isEmpty {
+                    return joined
                 }
-                return joined
             }
 
+            // 连通性测试场景下，若服务端先返回了推理内容且未输出正文，回退读取推理文本以确认链路可用
+            if allowReasoningFallback {
+                for key in ["reasoning_content", "reasoning"] {
+                    if let reasoning = (message[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !reasoning.isEmpty {
+                        return reasoning
+                    }
+                }
+            }
+
+            if (firstChoice["finish_reason"] as? String) == "length" {
+                throw ParserError.parseFailure(L10n.Errors.responseTruncated)
+            }
             throw ParserError.parseFailure(L10n.Errors.cannotParseResponse)
 
         case .anthropic:
@@ -273,7 +298,7 @@ final class LLMClient {
                 throw ParserError.parseFailure(L10n.Errors.cannotParseResponse)
             }
 
-            // 跳过非正文块（如推理过程块），仅汇总文本块内容
+            // 跳过非正文块（如推理过程块），优先汇总文本块内容
             let texts = blocks.compactMap { block -> String? in
                 if let type = block["type"] as? String, type != "text" {
                     return nil
@@ -281,10 +306,26 @@ final class LLMClient {
                 return block["text"] as? String
             }
             let joined = texts.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !joined.isEmpty else {
-                throw ParserError.parseFailure(L10n.Errors.cannotParseResponse)
+            if !joined.isEmpty {
+                return joined
             }
-            return joined
+
+            // 连通性测试场景下，若输出在推理阶段被截断而尚未产生正文块，回退读取推理片段以确认连通
+            if allowReasoningFallback {
+                let thinkingTexts = blocks.compactMap { block -> String? in
+                    guard (block["type"] as? String) == "thinking" else { return nil }
+                    return block["thinking"] as? String
+                }
+                let thinkingJoined = thinkingTexts.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !thinkingJoined.isEmpty {
+                    return thinkingJoined
+                }
+            }
+
+            if (json["stop_reason"] as? String) == "max_tokens" {
+                throw ParserError.parseFailure(L10n.Errors.responseTruncated)
+            }
+            throw ParserError.parseFailure(L10n.Errors.cannotParseResponse)
         }
     }
 

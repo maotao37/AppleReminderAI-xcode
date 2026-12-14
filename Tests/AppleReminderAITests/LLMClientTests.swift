@@ -190,7 +190,7 @@ struct LLMClientTests {
             try JSONSerialization.jsonObject(with: anthropicBodyData) as? [String: Any]
         )
         #expect(anthropicBody["system"] as? String == "sys")
-        #expect(anthropicBody["max_tokens"] as? Int == 2048)
+        #expect(anthropicBody["max_tokens"] as? Int == 8192)
         #expect(anthropicBody["response_format"] == nil)
         #expect((anthropicBody["messages"] as? [[String: String]])?.count == 1)
     }
@@ -245,7 +245,7 @@ struct LLMClientTests {
             #expect(request.value(forHTTPHeaderField: "x-api-key") == "ant-key")
             #expect(request.value(forHTTPHeaderField: "anthropic-version") == "2023-06-01")
             let body = try JSONSerialization.jsonObject(with: bodyData(of: request) ?? Data()) as? [String: Any]
-            #expect(body?["max_tokens"] as? Int == 16)
+            #expect(body?["max_tokens"] as? Int == 1024)
 
             let payload: [String: Any] = [
                 "content": [
@@ -339,5 +339,85 @@ struct LLMClientTests {
         #expect(items[0].title == "提交周报")
         #expect(items[0].type == .reminder)
         #expect(items[0].isAllDay)
+    }
+
+    @Test func testConnectionAnthropicThinkingOnlyFallback() async throws {
+        let (client, cleanup) = makeMockClient { request in
+            let payload: [String: Any] = [
+                "id": "msg_test_thinking_only",
+                "type": "message",
+                "role": "assistant",
+                "content": [
+                    [
+                        "type": "thinking",
+                        "thinking": "The user has sent a message asking me to reply with \"OK\".",
+                        "signature": "sig-demo"
+                    ]
+                ],
+                "stop_reason": "max_tokens"
+            ]
+            let data = try JSONSerialization.data(withJSONObject: payload)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, data)
+        }
+        defer { cleanup() }
+
+        let config = LLMConfiguration(
+            providerType: .anthropic,
+            apiKey: "ant-key",
+            baseURL: "https://api.anthropic.com",
+            model: "remote-model"
+        )
+        let result = try await client.testConnection(configuration: config)
+        #expect(result.replyPreview.contains("The user has sent a message"))
+    }
+
+    @Test func sendChatRequestRejectsThinkingOnlyMaxTokensTruncation() async throws {
+        let payload: [String: Any] = [
+            "content": [
+                ["type": "thinking", "thinking": "incomplete thought"]
+            ],
+            "stop_reason": "max_tokens"
+        ]
+        let data = try JSONSerialization.data(withJSONObject: payload)
+
+        #expect {
+            try LLMClient.extractTextContent(from: data, providerType: .anthropic)
+        } throws: { error in
+            guard let parserError = error as? ParserError,
+                  case .parseFailure(let message) = parserError else {
+                return false
+            }
+            return message == L10n.Errors.responseTruncated
+        }
+    }
+
+    @Test func testConnectionOpenAIReasoningFallback() async throws {
+        let (client, cleanup) = makeMockClient { request in
+            let payload: [String: Any] = [
+                "choices": [
+                    [
+                        "message": [
+                            "content": "",
+                            "reasoning_content": "准备回复 OK"
+                        ],
+                        "finish_reason": "length"
+                    ]
+                ]
+            ]
+            let data = try JSONSerialization.data(withJSONObject: payload)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, data)
+        }
+        defer { cleanup() }
+
+        let config = LLMConfiguration(
+            providerType: .openAI,
+            apiKey: "test-key",
+            baseURL: "https://api.example.com/v1",
+            model: "demo-model"
+        )
+        let result = try await client.testConnection(configuration: config)
+        #expect(result.replyPreview == "准备回复 OK")
     }
 }

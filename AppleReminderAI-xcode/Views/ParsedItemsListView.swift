@@ -160,6 +160,16 @@ struct ParsedItemCardView: View {
     var calendars: [EKCalendar]
     @Binding var selectedReminderList: EKCalendar?
     @Binding var selectedCalendar: EKCalendar?
+
+    @FocusState private var focusedField: DetailEditField?
+
+    private enum DetailEditField {
+        case title
+        case notes
+    }
+
+    private let menuControlWidth: CGFloat = 132
+    private let groupMenuWidth: CGFloat = 188
     
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -288,145 +298,98 @@ struct ParsedItemCardView: View {
             if isExpanded {
                 Divider()
                     .opacity(0.5)
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 12)
                 
-                VStack(alignment: .leading, spacing: 14) {
-                    // 类型分段控制器
-                    HStack(spacing: 12) {
-                        Text(L10n.ParsedList.type)
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundColor(.secondary)
-                            .frame(width: 50, alignment: .leading)
-                        
-                        Picker("", selection: Binding(
-                            get: { item.type },
-                            set: { newType in onSetType(newType) }
-                        )) {
-                            ForEach(ItemType.allCases, id: \.self) { type in
-                                Text(type.rawValue).tag(type)
+                VStack(alignment: .leading, spacing: 10) {
+                    // 1. 基础信息区块（类型切换与标题）
+                    DetailSectionCard {
+                        DetailFormRow(label: L10n.ParsedList.type) {
+                            Picker("", selection: Binding(
+                                get: { item.type },
+                                set: { newType in onSetType(newType) }
+                            )) {
+                                ForEach(ItemType.allCases, id: \.self) { type in
+                                    Text(type.rawValue).tag(type)
+                                }
                             }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            .frame(width: 176)
                         }
-                        .pickerStyle(SegmentedPickerStyle())
-                        .frame(width: 170)
+
+                        DetailSectionDivider()
+
+                        DetailFieldBlock(label: L10n.ParsedList.titleField) {
+                            TextField(L10n.ParsedList.titlePlaceholder, text: $item.title)
+                                .focused($focusedField, equals: .title)
+                                .macOS27InputField(isFocused: focusedField == .title)
+                        }
                     }
-                    
-                    // 标题编辑行
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(L10n.ParsedList.titleField)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(.secondary)
-                        
-                        TextField(L10n.ParsedList.titlePlaceholder, text: $item.title)
-                            .textFieldStyle(PlainTextFieldStyle())
-                            .font(.system(size: 12.5, weight: .regular))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
-                            .background(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(Color(NSColor.textBackgroundColor).opacity(0.6))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .stroke(Color.primary.opacity(0.1), lineWidth: 0.6)
-                            )
-                    }
-                    
-                    // 时间配置面板模块
-                    VStack(alignment: .leading, spacing: 8) {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 14)], alignment: .leading, spacing: 10) {
-                            // 开始/提醒时间
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(item.type == .calendar ? L10n.ParsedList.startTime : L10n.ParsedList.reminderTime)
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundColor(.secondary)
-                                
+
+                    // 2. 时间安排区块
+                    DetailSectionCard {
+                        DetailFormRow(label: L10n.ParsedList.allDay) {
+                            Toggle("", isOn: Binding(
+                                get: { item.isAllDay },
+                                set: { item = ScheduleNormalizer.settingAllDay($0, for: item) }
+                            ))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                        }
+
+                        DetailSectionDivider()
+
+                        DetailFormRow(label: item.type == .calendar ? L10n.ParsedList.startTime : L10n.ParsedList.reminderTime) {
+                            DatePicker("", selection: Binding(
+                                get: { item.dueDate ?? Date() },
+                                set: {
+                                    item.dueDate = $0
+                                    item = ScheduleNormalizer.normalize(item)
+                                }
+                            ), displayedComponents: item.isAllDay ? [.date] : [.date, .hourAndMinute])
+                            .labelsHidden()
+                            .datePickerStyle(.stepperField)
+                        }
+
+                        if item.type == .calendar {
+                            DetailSectionDivider()
+
+                            DetailFormRow(label: L10n.ParsedList.endTime) {
                                 DatePicker("", selection: Binding(
-                                    get: { item.dueDate ?? Date() },
+                                    get: { item.endDate ?? (item.dueDate?.addingTimeInterval(3600) ?? Date()) },
                                     set: {
-                                        item.dueDate = $0
+                                        item.endDate = $0
                                         item = ScheduleNormalizer.normalize(item)
                                     }
                                 ), displayedComponents: item.isAllDay ? [.date] : [.date, .hourAndMinute])
                                 .labelsHidden()
                                 .datePickerStyle(.stepperField)
                             }
-                            
-                            // 结束时间（日历专属）
-                            if item.type == .calendar {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(L10n.ParsedList.endTime)
-                                        .font(.system(size: 11, weight: .medium))
-                                        .foregroundColor(.secondary)
-                                    
-                                    DatePicker("", selection: Binding(
-                                        get: { item.endDate ?? (item.dueDate?.addingTimeInterval(3600) ?? Date()) },
-                                        set: {
-                                            item.endDate = $0
-                                            item = ScheduleNormalizer.normalize(item)
-                                        }
-                                    ), displayedComponents: item.isAllDay ? [.date] : [.date, .hourAndMinute])
-                                    .labelsHidden()
-                                    .datePickerStyle(.stepperField)
-                                }
-                            }
-                            
-                            // 全天开关
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(L10n.ParsedList.allDay)
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundColor(.secondary)
-                                
-                                Toggle("", isOn: Binding(
-                                    get: { item.isAllDay },
-                                    set: { item = ScheduleNormalizer.settingAllDay($0, for: item) }
-                                ))
-                                .labelsHidden()
-                                .toggleStyle(SwitchToggleStyle())
-                            }
                         }
                     }
-                    .padding(10)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(Color.primary.opacity(0.025))
-                    )
-                    
-                    // 重复周期与优先级配置
-                    VStack(alignment: .leading, spacing: 8) {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 14)], alignment: .leading, spacing: 10) {
-                            // 循环规则
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(L10n.ParsedList.recurrence)
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundColor(.secondary)
-                                
-                                Picker("", selection: $item.recurrence) {
-                                    ForEach(RecurrenceRule.allCases, id: \.self) { rule in
-                                        Text(rule.rawValue).tag(rule)
-                                    }
+
+                    // 3. 优先级、提醒与重复规则区块
+                    DetailSectionCard {
+                        DetailFormRow(label: L10n.ParsedList.priority) {
+                            MacOS27MenuPicker(
+                                selection: Binding(
+                                    get: { item.priority },
+                                    set: { item.priority = $0 }
+                                ),
+                                options: Priority.allCases.map { MacOS27MenuOption(value: $0, title: $0.displayName) },
+                                width: menuControlWidth
+                            )
+                        }
+
+                        DetailSectionDivider()
+
+                        DetailFormRow(label: L10n.ParsedList.alert) {
+                            HStack(spacing: 8) {
+                                if ScheduleNormalizer.isAlertEnabled(for: item), item.dueDate != nil {
+                                    alertOffsetPicker
                                 }
-                                .frame(width: 100)
-                            }
 
-                            if item.recurrence != .none && item.recurrence != .weekdays && item.recurrence != .biweekly {
-                                Stepper(
-                                    L10n.ParsedList.interval(item.recurrenceInterval ?? 1),
-                                    value: Binding(
-                                        get: { item.recurrenceInterval ?? 1 },
-                                        set: { item.recurrenceInterval = $0 }
-                                    ),
-                                    in: 1...30
-                                )
-                                .font(.system(size: 11))
-                                .frame(width: 100)
-                            }
-
-                            // 预警通知开关
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(L10n.ParsedList.alert)
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundColor(.secondary)
-                                
                                 Toggle("", isOn: Binding(
                                     get: { ScheduleNormalizer.isAlertEnabled(for: item) },
                                     set: {
@@ -437,136 +400,136 @@ struct ParsedItemCardView: View {
                                     }
                                 ))
                                 .labelsHidden()
-                            }
-
-                            // 预警提前量
-                            if ScheduleNormalizer.isAlertEnabled(for: item), item.dueDate != nil {
-                                Picker("", selection: Binding(
-                                    get: { item.alertOffsetMinutes ?? ScheduleNormalizer.defaultAlertOffset(for: item) },
-                                    set: { item.alertOffsetMinutes = $0 }
-                                )) {
-                                    Text(L10n.ParsedList.alertOnTime).tag(0)
-                                    Text(L10n.ParsedList.minutesEarly(5)).tag(-5)
-                                    Text(L10n.ParsedList.minutesEarly(15)).tag(-15)
-                                    Text(L10n.ParsedList.minutesEarly(30)).tag(-30)
-                                    Text(L10n.ParsedList.alertEarly1Hour).tag(-60)
-                                    Text(L10n.ParsedList.alertEarly1Day).tag(-1440)
-                                }
-                                .frame(width: 110)
-                            }
-                            
-                            // 优先级
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(L10n.ParsedList.priority)
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundColor(.secondary)
-                                
-                                Picker("", selection: Binding(
-                                    get: { item.priority },
-                                    set: { item.priority = $0 }
-                                )) {
-                                    ForEach(Priority.allCases, id: \.self) { priority in
-                                        Text(priority.displayName).tag(priority)
-                                    }
-                                }
-                                .frame(width: 80)
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
                             }
                         }
 
-                        // 按星期重复
+                        DetailSectionDivider()
+
+                        DetailFormRow(label: L10n.ParsedList.recurrence) {
+                            HStack(spacing: 8) {
+                                if item.recurrence != .none && item.recurrence != .weekdays && item.recurrence != .biweekly {
+                                    MacOS27StepperField(
+                                        value: Binding(
+                                            get: { item.recurrenceInterval ?? 1 },
+                                            set: { item.recurrenceInterval = $0 }
+                                        ),
+                                        range: 1...30,
+                                        title: { L10n.ParsedList.interval($0) },
+                                        width: 108
+                                    )
+                                }
+
+                                MacOS27MenuPicker(
+                                    selection: $item.recurrence,
+                                    options: RecurrenceRule.allCases.map { MacOS27MenuOption(value: $0, title: $0.rawValue) },
+                                    width: menuControlWidth
+                                )
+                            }
+                        }
+
+                        // 按星期重复细节
                         if item.recurrence == .weekly {
-                            WeekdaySelectionView(selection: Binding(
-                                get: { item.recurrenceWeekdays ?? [] },
-                                set: { item.recurrenceWeekdays = $0 }
-                            ))
-                            .padding(.top, 2)
+                            DetailSectionDivider()
+
+                            DetailFormRow(label: L10n.ParsedList.repeatOn) {
+                                WeekdaySelectionView(selection: Binding(
+                                    get: { item.recurrenceWeekdays ?? [] },
+                                    set: { item.recurrenceWeekdays = $0 }
+                                ))
+                            }
                         }
 
                         // 每月重复细节
                         if item.recurrence == .monthly {
-                            MonthlyRecurrenceEditor(item: $item)
-                                .padding(.top, 2)
+                            DetailSectionDivider()
+
+                            MonthlyRecurrenceEditor(item: $item, menuWidth: menuControlWidth)
                         }
 
                         // 每年重复细节
                         if item.recurrence == .yearly {
+                            DetailSectionDivider()
+
                             YearlyRecurrenceEditor(item: $item)
-                                .padding(.top, 2)
                         }
 
                         // 重复截止日期
                         if item.recurrence != .none {
-                            HStack {
-                                Toggle(L10n.ParsedList.recurrenceEndToggle, isOn: Binding(
-                                    get: { item.recurrenceEndDate != nil },
-                                    set: { item.recurrenceEndDate = $0 ? (item.dueDate ?? Date()) : nil }
-                                ))
-                                .font(.system(size: 11))
+                            DetailSectionDivider()
 
-                                if let recurrenceEndDate = item.recurrenceEndDate {
-                                    DatePicker(L10n.ParsedList.recurrenceEnd, selection: Binding(
-                                        get: { recurrenceEndDate },
-                                        set: { item.recurrenceEndDate = $0 }
-                                    ), displayedComponents: .date)
-                                    .datePickerStyle(.stepperField)
-                                }
-                            }
-                            .padding(.top, 2)
-                        }
-                    }
-                    .padding(10)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(Color.primary.opacity(0.025))
-                    )
-                    
-                    // 存储目标列表选择
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(item.type == .reminder ? L10n.ParsedList.saveToReminderList : L10n.ParsedList.saveToCalendar)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(.secondary)
-                        
-                        if availableGroups.isEmpty {
-                            Label(L10n.ParsedList.permissionPendingGroup, systemImage: "lock.fill")
-                                .font(.system(size: 11))
-                                .foregroundColor(.secondary)
-                        } else {
-                            Picker("", selection: targetGroupBinding) {
-                                ForEach(availableGroups, id: \.calendarIdentifier) { group in
-                                    Text(group.title).tag(Optional(group.calendarIdentifier))
+                            DetailFormRow(label: L10n.ParsedList.recurrenceEndToggle) {
+                                HStack(spacing: 8) {
+                                    if let recurrenceEndDate = item.recurrenceEndDate {
+                                        DatePicker("", selection: Binding(
+                                            get: { recurrenceEndDate },
+                                            set: { item.recurrenceEndDate = $0 }
+                                        ), displayedComponents: .date)
+                                        .labelsHidden()
+                                        .datePickerStyle(.stepperField)
+                                    }
+
+                                    Toggle("", isOn: Binding(
+                                        get: { item.recurrenceEndDate != nil },
+                                        set: { item.recurrenceEndDate = $0 ? (item.dueDate ?? Date()) : nil }
+                                    ))
+                                    .labelsHidden()
+                                    .toggleStyle(.switch)
+                                    .controlSize(.small)
                                 }
                             }
                         }
                     }
 
-                    // 备注输入框
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(L10n.ParsedList.notes)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(.secondary)
-                        
-                        TextField(L10n.Common.optional, text: Binding(
-                            get: { item.notes ?? "" },
-                            set: { item.notes = $0.isEmpty ? nil : $0 }
-                        ))
-                        .textFieldStyle(PlainTextFieldStyle())
-                        .font(.system(size: 12))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(Color(NSColor.textBackgroundColor).opacity(0.5))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .stroke(Color.primary.opacity(0.08), lineWidth: 0.6)
-                        )
+                    // 4. 存储位置与备注区块
+                    DetailSectionCard {
+                        DetailFormRow(label: item.type == .reminder ? L10n.ParsedList.saveToReminderList : L10n.ParsedList.saveToCalendar) {
+                            if availableGroups.isEmpty {
+                                Label(L10n.ParsedList.permissionPendingGroup, systemImage: "lock.fill")
+                                    .font(.system(size: 11.5))
+                                    .foregroundColor(.secondary)
+                            } else {
+                                MacOS27MenuPicker(
+                                    selection: targetGroupBinding,
+                                    options: availableGroups.map { MacOS27MenuOption(value: Optional($0.calendarIdentifier), title: $0.title) },
+                                    placeholder: L10n.Common.notSet,
+                                    width: groupMenuWidth
+                                )
+                            }
+                        }
+
+                        DetailSectionDivider()
+
+                        DetailFieldBlock(label: L10n.ParsedList.notes) {
+                            TextField(L10n.Common.optional, text: Binding(
+                                get: { item.notes ?? "" },
+                                set: { item.notes = $0.isEmpty ? nil : $0 }
+                            ))
+                            .focused($focusedField, equals: .notes)
+                            .macOS27InputField(isFocused: focusedField == .notes)
+                        }
                     }
 
                     if item.type == .calendar && item.dueDate == nil {
-                        Label(L10n.ParsedList.calendarNeedsDate, systemImage: "exclamationmark.triangle.fill")
-                            .font(.system(size: 11))
-                            .foregroundColor(.orange)
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 11))
+                            Text(L10n.ParsedList.calendarNeedsDate)
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
+                        .foregroundColor(.orange)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: MacOS27Theme.controlCornerRadius, style: .continuous)
+                                .fill(Color.orange.opacity(0.08))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: MacOS27Theme.controlCornerRadius, style: .continuous)
+                                .stroke(Color.orange.opacity(0.22), lineWidth: 0.6)
+                        )
                     }
                     
                     // 确认创建主操作按钮
@@ -615,6 +578,100 @@ struct ParsedItemCardView: View {
             }
         )
     }
+    /// 提醒提前量选择器
+    private var alertOffsetPicker: some View {
+        let currentOffset = item.alertOffsetMinutes ?? ScheduleNormalizer.defaultAlertOffset(for: item)
+        return MacOS27MenuPicker(
+            selection: Binding(
+                get: { currentOffset },
+                set: { item.alertOffsetMinutes = $0 }
+            ),
+            options: alertOffsetOptions(including: currentOffset),
+            width: menuControlWidth
+        )
+    }
+
+    /// 生成提醒提前量选项（若当前值为自定义分钟数则一并保留）
+    private func alertOffsetOptions(including currentOffset: Int) -> [MacOS27MenuOption<Int>] {
+        var presets: [MacOS27MenuOption<Int>] = [
+            MacOS27MenuOption(value: 0, title: L10n.ParsedList.alertOnTime),
+            MacOS27MenuOption(value: -5, title: L10n.ParsedList.minutesEarly(5)),
+            MacOS27MenuOption(value: -15, title: L10n.ParsedList.minutesEarly(15)),
+            MacOS27MenuOption(value: -30, title: L10n.ParsedList.minutesEarly(30)),
+            MacOS27MenuOption(value: -60, title: L10n.ParsedList.alertEarly1Hour),
+            MacOS27MenuOption(value: -1440, title: L10n.ParsedList.alertEarly1Day)
+        ]
+        if !presets.contains(where: { $0.value == currentOffset }) {
+            let label = currentOffset == 0
+                ? L10n.ParsedList.alertOnTime
+                : L10n.ParsedList.minutesEarly(abs(currentOffset))
+            presets.append(MacOS27MenuOption(value: currentOffset, title: label))
+            presets.sort { $0.value > $1.value }
+        }
+        return presets
+    }
+}
+
+/// 详情分区卡片容器
+private struct DetailSectionCard<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            content()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+        .macOS27SectionCard()
+    }
+}
+
+/// 详情水平对齐表单行（左侧标签，右侧控件右对齐）
+private struct DetailFormRow<Content: View>: View {
+    let label: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            if !label.isEmpty {
+                Text(label)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+
+            content()
+        }
+        .padding(.vertical, 6)
+        .frame(minHeight: 34)
+    }
+}
+
+/// 详情纵向输入区块（上标签，下全宽输入框）
+private struct DetailFieldBlock<Content: View>: View {
+    let label: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundColor(.secondary)
+
+            content()
+        }
+        .padding(.vertical, 8)
+    }
+}
+
+/// 分区内部统一分割线
+private struct DetailSectionDivider: View {
+    var body: some View {
+        Divider()
+            .opacity(0.45)
+    }
 }
 
 /// 星期多选器组件
@@ -623,11 +680,7 @@ private struct WeekdaySelectionView: View {
     private let labels = L10n.RecurrenceDisplay.weekdayShort
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(L10n.ParsedList.repeatOn)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundColor(.secondary)
-            
+        HStack(spacing: 6) {
             ForEach(1...7, id: \.self) { day in
                 let isSelected = selection.contains(day)
                 Button {
@@ -640,7 +693,7 @@ private struct WeekdaySelectionView: View {
                 } label: {
                     Text(labels[day - 1])
                         .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        .frame(width: 26, height: 26)
+                        .frame(width: 24, height: 24)
                         .background(
                             Circle()
                                 .fill(isSelected ? MacOS27Theme.primaryGradient : LinearGradient(colors: [Color.primary.opacity(0.06)], startPoint: .top, endPoint: .bottom))
@@ -666,6 +719,7 @@ private struct WeekdaySelectionView: View {
 /// 每月重复细节配置
 private struct MonthlyRecurrenceEditor: View {
     @Binding var item: ParsedItem
+    var menuWidth: CGFloat
     private let weekdayLabels = L10n.RecurrenceDisplay.weekdays
 
     private var mode: Int {
@@ -679,60 +733,70 @@ private struct MonthlyRecurrenceEditor: View {
         return 0
     }
 
+    private var modeOptions: [MacOS27MenuOption<Int>] {
+        [
+            MacOS27MenuOption(value: 0, title: L10n.ParsedList.monthlyPlain),
+            MacOS27MenuOption(value: 1, title: L10n.ParsedList.monthlyByDate),
+            MacOS27MenuOption(value: 2, title: L10n.ParsedList.monthlyByNthWeekday)
+        ]
+    }
+
+    private var ordinalOptions: [MacOS27MenuOption<Int>] {
+        [
+            MacOS27MenuOption(value: 1, title: L10n.ParsedList.nthFirst),
+            MacOS27MenuOption(value: 2, title: L10n.ParsedList.nthSecond),
+            MacOS27MenuOption(value: 3, title: L10n.ParsedList.nthThird),
+            MacOS27MenuOption(value: 4, title: L10n.ParsedList.nthFourth),
+            MacOS27MenuOption(value: -1, title: L10n.ParsedList.nthLast)
+        ]
+    }
+
     var body: some View {
-        HStack(spacing: 12) {
-            Text(L10n.ParsedList.monthlyRule)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundColor(.secondary)
-
-            Picker("", selection: Binding(get: { mode }, set: { switchMode($0) })) {
-                Text(L10n.ParsedList.monthlyPlain).tag(0)
-                Text(L10n.ParsedList.monthlyByDate).tag(1)
-                Text(L10n.ParsedList.monthlyByNthWeekday).tag(2)
-            }
-            .pickerStyle(MenuPickerStyle())
-            .frame(width: 120)
-
-            switch mode {
-            case 1:
-                Stepper(
-                    L10n.ParsedList.monthlyByDateNth(item.recurrenceDaysOfMonth?.first ?? 15),
-                    value: Binding(
-                        get: { item.recurrenceDaysOfMonth?.first ?? 15 },
-                        set: { item.recurrenceDaysOfMonth = [$0] }
-                    ),
-                    in: 1...31
+        VStack(alignment: .leading, spacing: 0) {
+            DetailFormRow(label: L10n.ParsedList.monthlyRule) {
+                MacOS27MenuPicker(
+                    selection: Binding(get: { mode }, set: { switchMode($0) }),
+                    options: modeOptions,
+                    width: menuWidth
                 )
-                .font(.system(size: 11))
+            }
 
-            case 2:
-                Picker("", selection: Binding(
-                    get: { item.recurrenceSetPosition ?? -1 },
-                    set: { item.recurrenceSetPosition = $0 }
-                )) {
-                    Text(L10n.ParsedList.nthFirst).tag(1)
-                    Text(L10n.ParsedList.nthSecond).tag(2)
-                    Text(L10n.ParsedList.nthThird).tag(3)
-                    Text(L10n.ParsedList.nthFourth).tag(4)
-                    Text(L10n.ParsedList.nthLast).tag(-1)
+            if mode == 1 {
+                DetailFormRow(label: "") {
+                    MacOS27StepperField(
+                        value: Binding(
+                            get: { item.recurrenceDaysOfMonth?.first ?? 15 },
+                            set: { item.recurrenceDaysOfMonth = [$0] }
+                        ),
+                        range: 1...31,
+                        title: { L10n.ParsedList.monthlyByDateNth($0) },
+                        width: menuWidth
+                    )
                 }
-                .frame(width: 90)
+            } else if mode == 2 {
+                DetailFormRow(label: "") {
+                    HStack(spacing: 8) {
+                        MacOS27MenuPicker(
+                            selection: Binding(
+                                get: { item.recurrenceSetPosition ?? -1 },
+                                set: { item.recurrenceSetPosition = $0 }
+                            ),
+                            options: ordinalOptions,
+                            width: 96
+                        )
 
-                Picker("", selection: Binding(
-                    get: { item.recurrenceWeekdays?.first ?? 5 },
-                    set: { item.recurrenceWeekdays = [$0] }
-                )) {
-                    ForEach(1...7, id: \.self) { weekday in
-                        Text(weekdayLabels[weekday - 1]).tag(weekday)
+                        MacOS27MenuPicker(
+                            selection: Binding(
+                                get: { item.recurrenceWeekdays?.first ?? 5 },
+                                set: { item.recurrenceWeekdays = [$0] }
+                            ),
+                            options: (1...7).map { MacOS27MenuOption(value: $0, title: weekdayLabels[$0 - 1]) },
+                            width: 96
+                        )
                     }
                 }
-                .frame(width: 90)
-
-            default:
-                EmptyView()
             }
         }
-        .font(.system(size: 11))
     }
 
     private func switchMode(_ newMode: Int) {
@@ -758,30 +822,28 @@ private struct YearlyRecurrenceEditor: View {
     @Binding var item: ParsedItem
 
     var body: some View {
-        HStack(spacing: 14) {
-            Text(L10n.ParsedList.yearlyOn)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundColor(.secondary)
-            
-            Stepper(
-                L10n.ParsedList.monthNumber(item.recurrenceMonthsOfYear?.first ?? 3),
-                value: Binding(
-                    get: { item.recurrenceMonthsOfYear?.first ?? 3 },
-                    set: { item.recurrenceMonthsOfYear = [$0] }
-                ),
-                in: 1...12
-            )
-            .font(.system(size: 11))
-            
-            Stepper(
-                L10n.ParsedList.dayNumber(item.recurrenceDaysOfMonth?.first ?? 5),
-                value: Binding(
-                    get: { item.recurrenceDaysOfMonth?.first ?? 5 },
-                    set: { item.recurrenceDaysOfMonth = [$0] }
-                ),
-                in: 1...31
-            )
-            .font(.system(size: 11))
+        DetailFormRow(label: L10n.ParsedList.yearlyOn) {
+            HStack(spacing: 8) {
+                MacOS27StepperField(
+                    value: Binding(
+                        get: { item.recurrenceMonthsOfYear?.first ?? 3 },
+                        set: { item.recurrenceMonthsOfYear = [$0] }
+                    ),
+                    range: 1...12,
+                    title: { L10n.ParsedList.monthNumber($0) },
+                    width: 96
+                )
+
+                MacOS27StepperField(
+                    value: Binding(
+                        get: { item.recurrenceDaysOfMonth?.first ?? 5 },
+                        set: { item.recurrenceDaysOfMonth = [$0] }
+                    ),
+                    range: 1...31,
+                    title: { L10n.ParsedList.dayNumber($0) },
+                    width: 96
+                )
+            }
         }
     }
 }

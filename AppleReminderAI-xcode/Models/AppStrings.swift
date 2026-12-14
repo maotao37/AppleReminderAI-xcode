@@ -257,6 +257,7 @@ enum L10n {
         static let rateLimitExceeded = "请求过于频繁，请稍后再试"
         static let invalidResponse = "无效的响应"
         static let cannotParseResponse = "无法解析 API 响应"
+        static let responseTruncated = "响应内容超出输出长度限制，未生成有效正文"
         static let cannotParseJSON = "无法解析返回的 JSON 内容"
         static let missingItems = "响应格式错误：缺少 items 数组"
         static let invalidBaseURL = "API 服务地址无效，请输入有效的 HTTP 或 HTTPS 地址"
