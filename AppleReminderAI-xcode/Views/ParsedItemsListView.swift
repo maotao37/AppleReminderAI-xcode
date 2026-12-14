@@ -297,29 +297,29 @@ struct ParsedItemCardView: View {
             // 展开状态的详细编辑面板
             if isExpanded {
                 Divider()
-                    .opacity(0.5)
-                    .padding(.horizontal, 12)
+                    .opacity(0.45)
                 
                 VStack(alignment: .leading, spacing: 10) {
                     // 1. 基础信息区块（类型切换与标题）
                     DetailSectionCard {
-                        DetailFormRow(label: L10n.ParsedList.type) {
-                            Picker("", selection: Binding(
-                                get: { item.type },
-                                set: { newType in onSetType(newType) }
-                            )) {
-                                ForEach(ItemType.allCases, id: \.self) { type in
-                                    Text(type.rawValue).tag(type)
-                                }
-                            }
-                            .pickerStyle(.segmented)
-                            .labelsHidden()
-                            .frame(width: 176)
+                        DetailFormRow(
+                            label: L10n.ParsedList.type,
+                            icon: "square.grid.2x2.fill",
+                            iconColor: themeTintColor
+                        ) {
+                            ItemTypeSegmentedControl(
+                                selection: item.type,
+                                onSelect: onSetType
+                            )
                         }
 
                         DetailSectionDivider()
 
-                        DetailFieldBlock(label: L10n.ParsedList.titleField) {
+                        DetailFieldBlock(
+                            label: L10n.ParsedList.titleField,
+                            icon: "textformat",
+                            iconColor: themeTintColor
+                        ) {
                             TextField(L10n.ParsedList.titlePlaceholder, text: $item.title)
                                 .focused($focusedField, equals: .title)
                                 .macOS27InputField(isFocused: focusedField == .title)
@@ -328,7 +328,11 @@ struct ParsedItemCardView: View {
 
                     // 2. 时间安排区块
                     DetailSectionCard {
-                        DetailFormRow(label: L10n.ParsedList.allDay) {
+                        DetailFormRow(
+                            label: L10n.ParsedList.allDay,
+                            icon: "sun.max.fill",
+                            iconColor: Color(red: 0.96, green: 0.62, blue: 0.16)
+                        ) {
                             Toggle("", isOn: Binding(
                                 get: { item.isAllDay },
                                 set: { item = ScheduleNormalizer.settingAllDay($0, for: item) }
@@ -340,7 +344,11 @@ struct ParsedItemCardView: View {
 
                         DetailSectionDivider()
 
-                        DetailFormRow(label: item.type == .calendar ? L10n.ParsedList.startTime : L10n.ParsedList.reminderTime) {
+                        DetailFormRow(
+                            label: item.type == .calendar ? L10n.ParsedList.startTime : L10n.ParsedList.reminderTime,
+                            icon: "clock.fill",
+                            iconColor: themeTintColor
+                        ) {
                             DatePicker("", selection: Binding(
                                 get: { item.dueDate ?? Date() },
                                 set: {
@@ -355,7 +363,11 @@ struct ParsedItemCardView: View {
                         if item.type == .calendar {
                             DetailSectionDivider()
 
-                            DetailFormRow(label: L10n.ParsedList.endTime) {
+                            DetailFormRow(
+                                label: L10n.ParsedList.endTime,
+                                icon: "clock.badge.checkmark.fill",
+                                iconColor: Color(red: 0.95, green: 0.40, blue: 0.22)
+                            ) {
                                 DatePicker("", selection: Binding(
                                     get: { item.endDate ?? (item.dueDate?.addingTimeInterval(3600) ?? Date()) },
                                     set: {
@@ -371,20 +383,34 @@ struct ParsedItemCardView: View {
 
                     // 3. 优先级、提醒与重复规则区块
                     DetailSectionCard {
-                        DetailFormRow(label: L10n.ParsedList.priority) {
+                        DetailFormRow(
+                            label: L10n.ParsedList.priority,
+                            icon: "flag.fill",
+                            iconColor: priorityColor(for: item.priority)
+                        ) {
                             MacOS27MenuPicker(
                                 selection: Binding(
                                     get: { item.priority },
                                     set: { item.priority = $0 }
                                 ),
-                                options: Priority.allCases.map { MacOS27MenuOption(value: $0, title: $0.displayName) },
+                                options: Priority.allCases.map {
+                                    MacOS27MenuOption(
+                                        value: $0,
+                                        title: $0.displayName,
+                                        dotColor: priorityColor(for: $0)
+                                    )
+                                },
                                 width: menuControlWidth
                             )
                         }
 
                         DetailSectionDivider()
 
-                        DetailFormRow(label: L10n.ParsedList.alert) {
+                        DetailFormRow(
+                            label: L10n.ParsedList.alert,
+                            icon: "bell.fill",
+                            iconColor: Color(red: 0.96, green: 0.56, blue: 0.18)
+                        ) {
                             HStack(spacing: 8) {
                                 if ScheduleNormalizer.isAlertEnabled(for: item), item.dueDate != nil {
                                     alertOffsetPicker
@@ -407,7 +433,11 @@ struct ParsedItemCardView: View {
 
                         DetailSectionDivider()
 
-                        DetailFormRow(label: L10n.ParsedList.recurrence) {
+                        DetailFormRow(
+                            label: L10n.ParsedList.recurrence,
+                            icon: "repeat",
+                            iconColor: Color(red: 0.60, green: 0.34, blue: 0.94)
+                        ) {
                             HStack(spacing: 8) {
                                 if item.recurrence != .none && item.recurrence != .weekdays && item.recurrence != .biweekly {
                                     MacOS27StepperField(
@@ -433,7 +463,11 @@ struct ParsedItemCardView: View {
                         if item.recurrence == .weekly {
                             DetailSectionDivider()
 
-                            DetailFormRow(label: L10n.ParsedList.repeatOn) {
+                            DetailFormRow(
+                                label: L10n.ParsedList.repeatOn,
+                                icon: "calendar.day.timeline.left",
+                                iconColor: Color(red: 0.60, green: 0.34, blue: 0.94)
+                            ) {
                                 WeekdaySelectionView(selection: Binding(
                                     get: { item.recurrenceWeekdays ?? [] },
                                     set: { item.recurrenceWeekdays = $0 }
@@ -459,7 +493,11 @@ struct ParsedItemCardView: View {
                         if item.recurrence != .none {
                             DetailSectionDivider()
 
-                            DetailFormRow(label: L10n.ParsedList.recurrenceEndToggle) {
+                            DetailFormRow(
+                                label: L10n.ParsedList.recurrenceEndToggle,
+                                icon: "calendar.badge.minus",
+                                iconColor: Color(red: 0.55, green: 0.45, blue: 0.78)
+                            ) {
                                 HStack(spacing: 8) {
                                     if let recurrenceEndDate = item.recurrenceEndDate {
                                         DatePicker("", selection: Binding(
@@ -484,7 +522,11 @@ struct ParsedItemCardView: View {
 
                     // 4. 存储位置与备注区块
                     DetailSectionCard {
-                        DetailFormRow(label: item.type == .reminder ? L10n.ParsedList.saveToReminderList : L10n.ParsedList.saveToCalendar) {
+                        DetailFormRow(
+                            label: item.type == .reminder ? L10n.ParsedList.saveToReminderList : L10n.ParsedList.saveToCalendar,
+                            icon: item.type == .reminder ? "folder.fill" : "calendar",
+                            iconColor: selectedGroupColor ?? Color(red: 0.12, green: 0.65, blue: 0.68)
+                        ) {
                             if availableGroups.isEmpty {
                                 Label(L10n.ParsedList.permissionPendingGroup, systemImage: "lock.fill")
                                     .font(.system(size: 11.5))
@@ -492,7 +534,13 @@ struct ParsedItemCardView: View {
                             } else {
                                 MacOS27MenuPicker(
                                     selection: targetGroupBinding,
-                                    options: availableGroups.map { MacOS27MenuOption(value: Optional($0.calendarIdentifier), title: $0.title) },
+                                    options: availableGroups.map {
+                                        MacOS27MenuOption(
+                                            value: Optional($0.calendarIdentifier),
+                                            title: $0.title,
+                                            dotColor: calendarColor(for: $0)
+                                        )
+                                    },
                                     placeholder: L10n.Common.notSet,
                                     width: groupMenuWidth
                                 )
@@ -501,7 +549,11 @@ struct ParsedItemCardView: View {
 
                         DetailSectionDivider()
 
-                        DetailFieldBlock(label: L10n.ParsedList.notes) {
+                        DetailFieldBlock(
+                            label: L10n.ParsedList.notes,
+                            icon: "note.text",
+                            iconColor: Color.secondary
+                        ) {
                             TextField(L10n.Common.optional, text: Binding(
                                 get: { item.notes ?? "" },
                                 set: { item.notes = $0.isEmpty ? nil : $0 }
@@ -553,15 +605,51 @@ struct ParsedItemCardView: View {
                         isFullWidth: true
                     ))
                     .disabled(isCreating || item.title.isEmpty || (item.type == .calendar && item.dueDate == nil))
+                    .padding(.top, 2)
                 }
                 .padding(14)
+                .background(Color.primary.opacity(0.018))
             }
         }
         .macOS27Card(cornerRadius: 12, isSelected: isExpanded)
     }
 
+    private var themeTintColor: Color {
+        item.type == .calendar
+            ? Color(red: 0.96, green: 0.42, blue: 0.22)
+            : Color(red: 0.14, green: 0.50, blue: 0.96)
+    }
+
     private var availableGroups: [EKCalendar] {
         item.type == .reminder ? reminderLists : calendars
+    }
+
+    private var selectedGroupColor: Color? {
+        let currentID = targetGroupBinding.wrappedValue
+        guard let group = availableGroups.first(where: { $0.calendarIdentifier == currentID }) else {
+            return nil
+        }
+        return calendarColor(for: group)
+    }
+
+    private func calendarColor(for calendar: EKCalendar) -> Color {
+        if let cgColor = calendar.cgColor {
+            return Color(cgColor: cgColor)
+        }
+        return themeTintColor
+    }
+
+    private func priorityColor(for priority: Priority) -> Color {
+        switch priority {
+        case .high:
+            return Color(red: 0.94, green: 0.28, blue: 0.34)
+        case .medium:
+            return Color(red: 0.96, green: 0.58, blue: 0.18)
+        case .low:
+            return Color(red: 0.16, green: 0.54, blue: 0.96)
+        case .none:
+            return Color.secondary.opacity(0.65)
+        }
     }
 
     private var targetGroupBinding: Binding<String?> {
@@ -626,18 +714,82 @@ private struct DetailSectionCard<Content: View>: View {
     }
 }
 
-/// 详情水平对齐表单行（左侧标签，右侧控件右对齐）
+/// 自定义事项类型胶囊分段切换器
+private struct ItemTypeSegmentedControl: View {
+    let selection: ItemType
+    let onSelect: (ItemType) -> Void
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(ItemType.allCases, id: \.self) { type in
+                let isSelected = selection == type
+                Button {
+                    guard !isSelected else { return }
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.8)) {
+                        onSelect(type)
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: type.icon)
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text(type.rawValue)
+                            .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium, design: .rounded))
+                    }
+                    .foregroundColor(isSelected ? .white : .secondary)
+                    .padding(.horizontal, 10)
+                    .frame(height: 24)
+                    .background(
+                        Group {
+                            if isSelected {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(type == .calendar ? MacOS27Theme.calendarGradient : MacOS27Theme.reminderGradient)
+                                    .shadow(
+                                        color: (type == .calendar ? Color.orange : Color.blue).opacity(0.28),
+                                        radius: 2.5,
+                                        x: 0,
+                                        y: 1
+                                    )
+                            } else {
+                                Color.clear
+                            }
+                        }
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.primary.opacity(0.05))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(Color.primary.opacity(0.08), lineWidth: 0.6)
+        )
+    }
+}
+
+/// 详情水平对齐表单行（左侧微图标与标签，右侧控件右对齐）
 private struct DetailFormRow<Content: View>: View {
     let label: String
+    var icon: String? = nil
+    var iconColor: Color = .accentColor
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             if !label.isEmpty {
-                Text(label)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
+                HStack(spacing: 8) {
+                    if let icon {
+                        MacOS27RowIcon(systemName: icon, tint: iconColor)
+                    }
+                    Text(label)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(.primary.opacity(0.84))
+                        .lineLimit(1)
+                }
             }
 
             Spacer(minLength: 8)
@@ -645,20 +797,27 @@ private struct DetailFormRow<Content: View>: View {
             content()
         }
         .padding(.vertical, 6)
-        .frame(minHeight: 34)
+        .frame(minHeight: 36)
     }
 }
 
 /// 详情纵向输入区块（上标签，下全宽输入框）
 private struct DetailFieldBlock<Content: View>: View {
     let label: String
+    var icon: String? = nil
+    var iconColor: Color = .accentColor
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(label)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundColor(.secondary)
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 8) {
+                if let icon {
+                    MacOS27RowIcon(systemName: icon, tint: iconColor)
+                }
+                Text(label)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.primary.opacity(0.84))
+            }
 
             content()
         }
@@ -753,7 +912,11 @@ private struct MonthlyRecurrenceEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            DetailFormRow(label: L10n.ParsedList.monthlyRule) {
+            DetailFormRow(
+                label: L10n.ParsedList.monthlyRule,
+                icon: "calendar.badge.clock",
+                iconColor: Color(red: 0.60, green: 0.34, blue: 0.94)
+            ) {
                 MacOS27MenuPicker(
                     selection: Binding(get: { mode }, set: { switchMode($0) }),
                     options: modeOptions,
@@ -822,7 +985,11 @@ private struct YearlyRecurrenceEditor: View {
     @Binding var item: ParsedItem
 
     var body: some View {
-        DetailFormRow(label: L10n.ParsedList.yearlyOn) {
+        DetailFormRow(
+            label: L10n.ParsedList.yearlyOn,
+            icon: "calendar.badge.clock",
+            iconColor: Color(red: 0.60, green: 0.34, blue: 0.94)
+        ) {
             HStack(spacing: 8) {
                 MacOS27StepperField(
                     value: Binding(

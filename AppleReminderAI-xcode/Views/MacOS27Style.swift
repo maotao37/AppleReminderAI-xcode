@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import AppKit
 
 /// 现代桌面端设计规范颜色与渐变定义
 enum MacOS27Theme {
@@ -95,11 +96,17 @@ enum MacOS27Theme {
     /// 卡片内分区面板圆角
     static let sectionCornerRadius: CGFloat = 10
 
-    /// 卡片内分区面板背景色
-    static let sectionBackground = Color.primary.opacity(0.03)
+    /// 卡片内分区面板背景色（在浅色与深色模式下形成柔和悬浮层次）
+    static let sectionBackground = Color(NSColor.controlBackgroundColor).opacity(0.78)
 
     /// 卡片内分区面板边框色
-    static let sectionBorder = Color.primary.opacity(0.06)
+    static let sectionBorder = Color.primary.opacity(0.08)
+
+    /// 控件表面底色（用于下拉选择、步进器等独立交互控件）
+    static let controlSurface = Color(NSColor.textBackgroundColor).opacity(0.85)
+
+    /// 控件默认描边色
+    static let controlBorder = Color.primary.opacity(0.13)
 }
 
 // MARK: - 按钮交互样式定义
@@ -368,7 +375,13 @@ struct MacOS27SectionCardModifier: ViewModifier {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(MacOS27Theme.sectionBorder, lineWidth: 0.6)
+                    .stroke(MacOS27Theme.sectionBorder, lineWidth: 0.7)
+            )
+            .shadow(
+                color: Color.black.opacity(0.03),
+                radius: 2,
+                x: 0,
+                y: 1
             )
     }
 }
@@ -387,16 +400,40 @@ struct MacOS27InputFieldModifier: ViewModifier {
             .frame(minHeight: 30)
             .background(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(MacOS27Theme.inputBackground)
+                    .fill(MacOS27Theme.controlSurface)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .stroke(
-                        isFocused ? Color.accentColor.opacity(0.6) : Color.primary.opacity(0.10),
-                        lineWidth: isFocused ? 1.1 : 0.7
+                        isFocused ? Color.accentColor.opacity(0.65) : MacOS27Theme.controlBorder,
+                        lineWidth: isFocused ? 1.2 : 0.8
                     )
             )
+            .shadow(
+                color: isFocused ? Color.accentColor.opacity(0.14) : Color.black.opacity(0.025),
+                radius: isFocused ? 4 : 1.5,
+                x: 0,
+                y: 1
+            )
             .animation(.easeInOut(duration: 0.15), value: isFocused)
+    }
+}
+
+/// 表单行微图标徽章（柔和半透明圆角底衬）
+struct MacOS27RowIcon: View {
+    let systemName: String
+    var tint: Color = .accentColor
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                .fill(tint.opacity(0.13))
+                .frame(width: 20, height: 20)
+
+            Image(systemName: systemName)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundColor(tint)
+        }
     }
 }
 
@@ -404,35 +441,153 @@ struct MacOS27InputFieldModifier: ViewModifier {
 struct MacOS27MenuOption<Value: Hashable>: Identifiable {
     let value: Value
     let title: String
+    var dotColor: Color? = nil
     var id: Value { value }
 }
 
-/// 现代桌面端统一下拉选择控件
+/// 原生下拉菜单定位与回调控制器
+private final class NativeMenuController: NSObject, ObservableObject {
+    weak var anchorView: NSView?
+    private var handlers: [() -> Void] = []
+
+    /// 在锚点视图正下方弹出原生系统菜单
+    func showMenu<Value: Hashable>(
+        options: [MacOS27MenuOption<Value>],
+        selectedValue: Value,
+        onSelect: @escaping (Value) -> Void
+    ) {
+        guard let view = anchorView else { return }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.minimumWidth = max(view.bounds.width, 124)
+        handlers.removeAll()
+
+        for (index, option) in options.enumerated() {
+            let item = NSMenuItem(
+                title: option.title,
+                action: #selector(handleMenuItem(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.tag = index
+            if option.value == selectedValue {
+                item.state = .on
+            }
+            if let dotColor = option.dotColor {
+                item.image = Self.makeColorDotImage(NSColor(dotColor))
+            }
+            handlers.append {
+                onSelect(option.value)
+            }
+            menu.addItem(item)
+        }
+
+        // 默认 NSView 坐标系原点在左下角，向下偏移 4pt 使菜单紧贴按钮底边展开
+        let origin = NSPoint(x: 0, y: -4)
+        menu.popUp(positioning: nil, at: origin, in: view)
+    }
+
+    @objc private func handleMenuItem(_ sender: NSMenuItem) {
+        guard handlers.indices.contains(sender.tag) else { return }
+        handlers[sender.tag]()
+    }
+
+    /// 绘制菜单项前缀彩色圆点图标
+    private static func makeColorDotImage(_ color: NSColor) -> NSImage {
+        let size = NSSize(width: 8, height: 8)
+        let image = NSImage(size: size, flipped: false) { rect in
+            color.setFill()
+            NSBezierPath(ovalIn: rect.insetBy(dx: 0.5, dy: 0.5)).fill()
+            return true
+        }
+        image.isTemplate = false
+        return image
+    }
+}
+
+/// 用于捕获原生菜单弹出定位锚点的透明桥接视图
+private struct NativeMenuAnchor: NSViewRepresentable {
+    let controller: NativeMenuController
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        controller.anchorView = view
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        controller.anchorView = nsView
+    }
+}
+
+/// 下拉菜单触发按钮自定义样式
+private struct MacOS27MenuTriggerButtonStyle: ButtonStyle {
+    var width: CGFloat?
+    var isHovered: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 10)
+            .frame(width: width, height: MacOS27Theme.controlHeight)
+            .background(
+                RoundedRectangle(cornerRadius: MacOS27Theme.controlCornerRadius, style: .continuous)
+                    .fill(
+                        configuration.isPressed
+                            ? Color.primary.opacity(0.06)
+                            : MacOS27Theme.controlSurface
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: MacOS27Theme.controlCornerRadius, style: .continuous)
+                    .stroke(
+                        isHovered ? Color.accentColor.opacity(0.45) : MacOS27Theme.controlBorder,
+                        lineWidth: isHovered ? 0.95 : 0.8
+                    )
+            )
+            .shadow(
+                color: Color.black.opacity(isHovered ? 0.06 : 0.03),
+                radius: isHovered ? 2.5 : 1.2,
+                x: 0,
+                y: 1
+            )
+            .scaleEffect(configuration.isPressed ? 0.985 : 1.0)
+            .contentShape(RoundedRectangle(cornerRadius: MacOS27Theme.controlCornerRadius, style: .continuous))
+            .animation(.easeInOut(duration: 0.14), value: isHovered)
+            .animation(.easeInOut(duration: 0.10), value: configuration.isPressed)
+    }
+}
+
+/// 现代桌面端统一下拉选择控件（纯自定义触发框 + 原生系统弹出菜单）
 struct MacOS27MenuPicker<SelectionValue: Hashable>: View {
     @Binding var selection: SelectionValue
     let options: [MacOS27MenuOption<SelectionValue>]
     var placeholder: String = ""
     var width: CGFloat? = nil
     @State private var isHovered: Bool = false
+    @StateObject private var menuController = NativeMenuController()
 
-    private var currentTitle: String {
-        options.first(where: { $0.value == selection })?.title ?? placeholder
+    private var selectedOption: MacOS27MenuOption<SelectionValue>? {
+        options.first(where: { $0.value == selection })
     }
 
     var body: some View {
-        Menu {
-            Picker("", selection: $selection) {
-                ForEach(options) { option in
-                    Text(option.title).tag(option.value)
-                }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
+        Button {
+            menuController.showMenu(
+                options: options,
+                selectedValue: selection,
+                onSelect: { selection = $0 }
+            )
         } label: {
             HStack(spacing: 6) {
-                Text(currentTitle)
+                if let dotColor = selectedOption?.dotColor {
+                    Circle()
+                        .fill(dotColor)
+                        .frame(width: 7, height: 7)
+                }
+
+                Text(selectedOption?.title ?? placeholder)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(options.contains(where: { $0.value == selection }) ? .primary : .secondary)
+                    .foregroundColor(selectedOption != nil ? .primary : .secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
 
@@ -440,26 +595,11 @@ struct MacOS27MenuPicker<SelectionValue: Hashable>: View {
 
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.secondary.opacity(0.85))
             }
-            .padding(.horizontal, 9)
-            .frame(width: width, height: MacOS27Theme.controlHeight)
-            .background(
-                RoundedRectangle(cornerRadius: MacOS27Theme.controlCornerRadius, style: .continuous)
-                    .fill(Color(NSColor.textBackgroundColor).opacity(isHovered ? 0.78 : 0.55))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: MacOS27Theme.controlCornerRadius, style: .continuous)
-                    .stroke(
-                        isHovered ? Color.primary.opacity(0.18) : Color.primary.opacity(0.10),
-                        lineWidth: 0.7
-                    )
-            )
-            .contentShape(RoundedRectangle(cornerRadius: MacOS27Theme.controlCornerRadius, style: .continuous))
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .frame(width: width, height: MacOS27Theme.controlHeight)
+        .buttonStyle(MacOS27MenuTriggerButtonStyle(width: width, isHovered: isHovered))
+        .background(NativeMenuAnchor(controller: menuController))
         .onHover { isHovered = $0 }
     }
 }
@@ -519,11 +659,17 @@ struct MacOS27StepperField: View {
         .frame(width: width, height: MacOS27Theme.controlHeight)
         .background(
             RoundedRectangle(cornerRadius: MacOS27Theme.controlCornerRadius, style: .continuous)
-                .fill(MacOS27Theme.inputBackground)
+                .fill(MacOS27Theme.controlSurface)
         )
         .overlay(
             RoundedRectangle(cornerRadius: MacOS27Theme.controlCornerRadius, style: .continuous)
-                .stroke(Color.primary.opacity(0.10), lineWidth: 0.7)
+                .stroke(MacOS27Theme.controlBorder, lineWidth: 0.8)
+        )
+        .shadow(
+            color: Color.black.opacity(0.03),
+            radius: 1.2,
+            x: 0,
+            y: 1
         )
     }
 }
