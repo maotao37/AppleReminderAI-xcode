@@ -8,6 +8,7 @@
 
 import SwiftUI
 import AppKit
+import Combine
 
 /// 现代桌面端设计规范颜色与渐变定义
 enum MacOS27Theme {
